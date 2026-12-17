@@ -12,7 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -215,7 +215,7 @@ private fun TechMindApp() {
             }
             Spacer(Modifier.height(10.dp))
             if (generatedImage != null) {
-                Image(bitmap = generatedImage!!.asImageBitmap(), contentDescription = "AI generated image", modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp))
+                ComposeImage(bitmap = generatedImage!!.asImageBitmap(), contentDescription = "AI generated image", modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp))
                 Spacer(Modifier.height(8.dp))
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
