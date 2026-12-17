@@ -1,25 +1,39 @@
 package com.techmind.ai
 
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.IOException
 
 private val Ink = Color(0xFF090B12)
 private val Panel = Color(0xFF151A2A)
@@ -35,45 +49,134 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun TechMindApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("techmind", 0) }
+    var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
+    var showSettings by remember { mutableStateOf(endpoint.isBlank()) }
+    var endpointDraft by remember { mutableStateOf(endpoint) }
     var draft by remember { mutableStateOf("") }
-    var lines by remember { mutableStateOf(listOf(ChatLine("Namaste! Main TechMind AI hoon. Live AI jawab ke liye secure backend connect karna abhi baaki hai.", false))) }
-    MaterialTheme(colorScheme = darkColorScheme(primary = Blue, background = Ink, surface = Panel)) {
-        Column(Modifier.fillMaxSize().background(Ink).padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).background(Brush.linearGradient(listOf(Blue, Color(0xFF9B4DFF))), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.White)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("TechMind AI", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("YOUR AI. YOUR WORLD.", fontSize = 10.sp, color = Color(0xFF9BA8C7), letterSpacing = 2.sp)
+    var busy by remember { mutableStateOf(false) }
+    var webSearch by remember { mutableStateOf(false) }
+    var previousResponseId by remember { mutableStateOf<String?>(null) }
+    val lines = remember { mutableStateListOf<ChatLine>() }
+    val client = remember { OkHttpClient() }
+
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) draft = spoken
+    }
+
+    fun sendMessage() {
+        val message = draft.trim()
+        if (message.isEmpty() || busy) return
+        if (endpoint.isBlank()) { showSettings = true; endpointDraft = endpoint; return }
+        lines.add(ChatLine(message, true))
+        draft = ""
+        busy = true
+        val payload = JSONObject().put("message", message).put("webSearch", webSearch)
+        previousResponseId?.let { payload.put("previousResponseId", it) }
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val url = endpoint.trim().trimEnd('/') + "/api/chat"
+        val request = Request.Builder().url(url).post(body).build()
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                (context as? ComponentActivity)?.runOnUiThread {
+                    lines.add(ChatLine("Connection nahi ho paya. Backend URL aur internet check karein.", false))
+                    busy = false
                 }
             }
-            Spacer(Modifier.height(22.dp))
-            Text("Aapki AI chat", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text("Hindi aur English mein baat karein", color = Color(0xFF9BA8C7), fontSize = 13.sp)
-            Spacer(Modifier.height(14.dp))
+            override fun onResponse(call: Call, response: Response) {
+                val raw = response.body?.string().orEmpty()
+                val json = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                val answer = if (response.isSuccessful) json.optString("answer", "Koi jawab nahi mila.") else json.optString("error", "Server error: ${response.code}")
+                val responseId = json.optString("responseId", "")
+                (context as? ComponentActivity)?.runOnUiThread {
+                    if (responseId.isNotBlank()) previousResponseId = responseId
+                    lines.add(ChatLine(answer, false))
+                    busy = false
+                }
+            }
+        })
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = Blue, background = Ink, surface = Panel)) {
+        Column(Modifier.fillMaxSize().background(Ink).padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).background(Brush.linearGradient(listOf(Blue, Color(0xFFB044FF))), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.White)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("TechMind AI", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("YOUR AI. YOUR WORLD.", fontSize = 10.sp, color = Color(0xFF9BA8C7), letterSpacing = 2.sp)
+                }
+                IconButton(onClick = { endpointDraft = endpoint; showSettings = true }) {
+                    Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Aapki AI chat", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Hindi aur English mein poochhiye", color = Color(0xFF9BA8C7), fontSize = 12.sp)
+                }
+                Text("Web search", color = Color(0xFFB9C5E2), fontSize = 12.sp)
+                Switch(checked = webSearch, onCheckedChange = { webSearch = it })
+            }
+            Spacer(Modifier.height(10.dp))
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (lines.isEmpty()) item {
+                    Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
+                        Text("Namaste! Main TechMind AI hoon. Shuru karne ke liye apna sawal likhiye.", Modifier.padding(16.dp), color = Color.White)
+                    }
+                }
                 items(lines) { line ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (line.fromUser) Arrangement.End else Arrangement.Start) {
-                        Surface(color = if (line.fromUser) Color(0xFF233B70) else Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 300.dp)) {
-                            Text(line.text, Modifier.padding(14.dp), color = Color.White, fontSize = 14.sp)
+                        Surface(color = if (line.fromUser) Color(0xFF233B70) else Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 310.dp)) {
+                            Text(line.text, Modifier.padding(13.dp), color = Color.White, fontSize = 14.sp)
                         }
                     }
                 }
+                if (busy) item { Text("TechMind AI jawab de raha hai…", color = Color(0xFF9BA8C7), fontSize = 12.sp) }
             }
-            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Kuch bhi poochhiye...") }, colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = {
-                    val value = draft.trim()
-                    if (value.isNotEmpty()) {
-                        lines = lines + ChatLine(value, true) + ChatLine("Abhi AI server connect nahi hai. Backend setup ke baad main aapko live AI jawab de paunga.", false)
-                        draft = ""
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Boliye")
                     }
-                }) { Icon(Icons.Default.Send, contentDescription = "Send", tint = Blue) }
+                    try { voiceLauncher.launch(intent) } catch (_: Exception) { lines.add(ChatLine("Is phone par voice typing service available nahi hai.", false)) }
+                }) { Icon(Icons.Default.Mic, contentDescription = "Voice input", tint = Color(0xFFB9C5E2)) }
+                TextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Kuch bhi poochhiye…") }, colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                IconButton(onClick = { sendMessage() }, enabled = !busy) { Icon(Icons.Default.Send, contentDescription = "Send", tint = Blue) }
             }
-            Spacer(Modifier.height(8.dp))
-            Text("Starter build • Live AI connection pending", color = Color(0xFF74809B), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Spacer(Modifier.height(6.dp))
+            Text(if (endpoint.isBlank()) "Backend setup pending" else "AI connection configured • API key server par surakshit", color = Color(0xFF74809B), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { if (endpoint.isNotBlank()) showSettings = false },
+            title = { Text("AI server connection") },
+            text = {
+                Column {
+                    Text("Apne deployed backend ka HTTPS URL yahan daalein. OpenAI API key yahan kabhi na daalein.", fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(value = endpointDraft, onValueChange = { endpointDraft = it }, label = { Text("Backend URL") }, placeholder = { Text("https://your-service.example.com") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    endpoint = endpointDraft.trim().trimEnd('/')
+                    prefs.edit().putString("endpoint", endpoint).apply()
+                    showSettings = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                if (endpoint.isNotBlank()) TextButton(onClick = { showSettings = false }) { Text("Cancel") }
+            }
+        )
     }
 }
