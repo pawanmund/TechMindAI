@@ -15,15 +15,26 @@ Android AI assistant project. The Android app talks to a separate backend; the O
 
 ## Backend endpoints
 - `GET /health`: service configuration and capability check.
-- `GET /api/models`: configured chat/image model metadata.
+- `GET /api/models`: configured default chat/image model metadata.
 - `POST /api/chat`: text chat, optional previous response continuation, web search, and image understanding.
-- `POST /api/images`: image generation. JSON body: `{"prompt":"describe the image" }`; returns a PNG data URL.
+- `POST /api/images`: image generation. JSON body: `{"prompt":"describe the image"}`; returns a PNG data URL.
 
-## Security and cost controls
-Never place the OpenAI API key in Android source, APK, or a public GitHub file. Set it only as a private environment secret on the backend host. The backend applies per-IP rate limits (chat/API and a stricter image-generation limit). Before public release, add user authentication, per-user quotas, monitoring, abuse controls, and a privacy policy. Image generation may incur separate API charges.
+## Current Android app features
+- Hindi/English AI chat through the configured backend
+- Optional web search
+- Photo attachment for image understanding
+- Voice dictation (uses the Android speech recognizer)
+- Spoken answers (Android text-to-speech)
+- Local chat history and clear-chat control
+- AI image generation UI connected to `POST /api/images`
 
-## Current app status
-The Android client currently includes basic chat, server URL settings, web-search toggle, photo input, voice dictation, chat history, and text-to-speech. Image generation endpoint is present on the backend but still needs to be connected to the Android UI. Model/provider selection and video generation/editing tools are not yet implemented. Do not treat the current debug APK as a final public release.
+## Not yet implemented / release limitations
+- Provider/model picker (currently uses one configured default chat model)
+- Video generation/editing tools
+- User accounts, per-user quotas, and production abuse monitoring
+- Full end-to-end testing against a deployed OpenAI API backend on a physical device
+
+Do not treat a successful APK build as proof that the live AI service is configured. The backend must be deployed and supplied with a valid API key, and the app must be pointed at its HTTPS URL. Never place the OpenAI API key in Android source, APK, or a public GitHub file. Image generation may incur separate API charges.
 
 ## Build
 Pushes to `main` trigger the GitHub Actions debug APK workflow. Download the `TechMindAI-debug-apk` artifact ZIP from the successful run and extract `app-debug.apk`.
