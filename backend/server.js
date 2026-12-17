@@ -34,7 +34,7 @@ app.post("/api/chat", async (req, res) => {
   try {
     if (!client) return res.status(503).json({ error: "AI service is not configured yet." });
     const { message, previousResponseId, imageDataUrl, webSearch = false } = req.body ?? {};
-    const requestedModel = typeof req.body?.model === "string" ? req.body.model : model;
+    const requestedModel = typeof req.body?.model === "string" && req.body.model.trim() ? req.body.model.trim() : model;
     if (!allowedModels.includes(requestedModel)) return res.status(400).json({ error: "This AI model is not enabled on the server." });
     if (typeof message !== "string" || !message.trim()) return res.status(400).json({ error: "A non-empty message is required." });
     if (message.length > 12000) return res.status(413).json({ error: "Message is too long." });
