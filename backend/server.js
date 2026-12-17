@@ -15,6 +15,8 @@ app.use("/api/", rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true,
 
 const apiKey = process.env.OPENAI_API_KEY;
 const model = process.env.OPENAI_MODEL || "gpt-5.4";
+const configuredModels = (process.env.OPENAI_MODELS || model).split(",").map(v => v.trim()).filter(Boolean);
+const allowedModels = [...new Set([model, ...configuredModels])];
 const imageModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
 const client = apiKey ? new OpenAI({ apiKey }) : null;
 
@@ -24,7 +26,7 @@ app.get("/health", (_req, res) => res.json({
 }));
 app.get("/api/models", (_req, res) => res.json({
   defaultModel: model, imageModel,
-  models: [{ id: model, label: "Default AI", type: "chat" }],
+  models: allowedModels.map((id, index) => ({ id, label: index === 0 ? "Default AI" : id, type: "chat" })),
   capabilities: ["chat", "image-understanding", "web-search", "image-generation"]
 }));
 
@@ -32,6 +34,8 @@ app.post("/api/chat", async (req, res) => {
   try {
     if (!client) return res.status(503).json({ error: "AI service is not configured yet." });
     const { message, previousResponseId, imageDataUrl, webSearch = false } = req.body ?? {};
+    const requestedModel = typeof req.body?.model === "string" ? req.body.model : model;
+    if (!allowedModels.includes(requestedModel)) return res.status(400).json({ error: "This AI model is not enabled on the server." });
     if (typeof message !== "string" || !message.trim()) return res.status(400).json({ error: "A non-empty message is required." });
     if (message.length > 12000) return res.status(413).json({ error: "Message is too long." });
     const content = [{ type: "input_text", text: message.trim() }];
@@ -41,14 +45,14 @@ app.post("/api/chat", async (req, res) => {
       content.push({ type: "input_image", image_url: imageDataUrl, detail: "auto" });
     }
     const request = {
-      model,
+      model: requestedModel,
       instructions: "You are TechMind AI. Be helpful, accurate, friendly, and answer in the language used by the user. Do not claim tools or actions you did not perform.",
       input: [{ role: "user", content }], max_output_tokens: 1600
     };
     if (typeof previousResponseId === "string" && previousResponseId.length < 200) request.previous_response_id = previousResponseId;
     if (webSearch === true) request.tools = [{ type: "web_search" }];
     const response = await client.responses.create(request);
-    res.json({ answer: response.output_text || "I could not create a text answer.", responseId: response.id, model });
+    res.json({ answer: response.output_text || "I could not create a text answer.", responseId: response.id, model: requestedModel });
   } catch (error) {
     console.error("TechMind chat error:", error?.status || "", error?.message || "unknown");
     res.status(500).json({ error: "AI request failed. Check the server configuration and try again." });
