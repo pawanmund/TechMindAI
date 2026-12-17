@@ -10,3 +10,5 @@ services:
         sync: false
       - key: OPENAI_MODEL
         value: gpt-5.4
+      - key: OPENAI_IMAGE_MODEL
+        value: gpt-image-1
