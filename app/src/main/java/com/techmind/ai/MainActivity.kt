@@ -93,6 +93,28 @@ private fun TechMindApp() {
         prefs.edit().putString("chat_history", array.toString()).apply()
     }
 
+    fun loadModels() {
+        if (endpoint.isBlank()) return
+        val modelsRequest = Request.Builder().url(endpoint.trimEnd('/') + "/api/models").get().build()
+        client.newCall(modelsRequest).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {}
+            override fun onResponse(call: Call, response: Response) {
+                val json = try { JSONObject(response.body?.string().orEmpty()) } catch (_: Exception) { JSONObject() }
+                val array = json.optJSONArray("models") ?: org.json.JSONArray()
+                val found = mutableListOf<String>()
+                for (i in 0 until array.length()) {
+                    val id = array.optJSONObject(i)?.optString("id").orEmpty()
+                    if (id.isNotBlank()) found.add(id)
+                }
+                (context as? ComponentActivity)?.runOnUiThread {
+                    availableModels.clear()
+                    availableModels.addAll(found)
+                    if (selectedModel.isBlank()) selectedModel = json.optString("defaultModel", found.firstOrNull().orEmpty())
+                }
+            }
+        })
+    }
+
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) draft = spoken
@@ -213,7 +235,7 @@ private fun TechMindApp() {
                     Text("Aapki AI chat", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Text("Hindi aur English mein poochhiye", color = Color(0xFF9BA8C7), fontSize = 12.sp)
                 }
-                TextButton(onClick = { showModelDialog = true }) { Text(if (selectedModel.isBlank()) "AI Model" else selectedModel, color = Color(0xFFCE8CFF), fontSize = 11.sp) }
+                TextButton(onClick = { loadModels(); showModelDialog = true }) { Text(if (selectedModel.isBlank()) "AI Model" else selectedModel, color = Color(0xFFCE8CFF), fontSize = 11.sp) }
                 Text("Web", color = Color(0xFFB9C5E2), fontSize = 12.sp)
                 Switch(checked = webSearch, onCheckedChange = { webSearch = it })
             }
@@ -318,26 +340,7 @@ private fun TechMindApp() {
                     endpoint = endpointDraft.trim().trimEnd('/')
                     prefs.edit().putString("endpoint", endpoint).apply()
                     showSettings = false
-                    if (endpoint.isNotBlank()) {
-                        val modelsRequest = Request.Builder().url(endpoint + "/api/models").get().build()
-                        client.newCall(modelsRequest).enqueue(object : Callback {
-                            override fun onFailure(call: Call, e: IOException) {}
-                            override fun onResponse(call: Call, response: Response) {
-                                val json = try { JSONObject(response.body?.string().orEmpty()) } catch (_: Exception) { JSONObject() }
-                                val array = json.optJSONArray("models") ?: org.json.JSONArray()
-                                val found = mutableListOf<String>()
-                                for (i in 0 until array.length()) {
-                                    val id = array.optJSONObject(i)?.optString("id").orEmpty()
-                                    if (id.isNotBlank()) found.add(id)
-                                }
-                                (context as? ComponentActivity)?.runOnUiThread {
-                                    availableModels.clear()
-                                    availableModels.addAll(found)
-                                    if (selectedModel.isBlank()) selectedModel = json.optString("defaultModel", found.firstOrNull().orEmpty())
-                                }
-                            }
-                        })
-                    }
+                    loadModels()
                 }) { Text("Save") }
             },
             dismissButton = {
