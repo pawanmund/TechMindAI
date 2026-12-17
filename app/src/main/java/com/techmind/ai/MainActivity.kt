@@ -3,6 +3,9 @@ package com.techmind.ai
 import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.util.Base64
+import java.util.Locale
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +21,9 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,22 +64,50 @@ private fun TechMindApp() {
     var busy by remember { mutableStateOf(false) }
     var webSearch by remember { mutableStateOf(false) }
     var previousResponseId by remember { mutableStateOf<String?>(null) }
-    val lines = remember { mutableStateListOf<ChatLine>() }
+    val lines = remember {
+        mutableStateListOf<ChatLine>().apply {
+            val saved = try { org.json.JSONArray(prefs.getString("chat_history", "[]")) } catch (_: Exception) { org.json.JSONArray() }
+            for (i in 0 until saved.length()) {
+                val item = saved.optJSONObject(i) ?: continue
+                add(ChatLine(item.optString("text"), item.optBoolean("user")))
+            }
+        }
+    }
+    var pendingImage by remember { mutableStateOf<String?>(null) }
     val client = remember { OkHttpClient() }
+    val tts = remember { TextToSpeech(context) {} }
+    fun saveHistory() {
+        val array = org.json.JSONArray()
+        lines.takeLast(150).forEach { array.put(org.json.JSONObject().put("text", it.text).put("user", it.fromUser)) }
+        prefs.edit().putString("chat_history", array.toString()).apply()
+    }
 
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) draft = spoken
     }
 
+    val imageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes != null && bytes.size <= 7_000_000) {
+                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                pendingImage = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            } else lines.add(ChatLine("Photo 7 MB se chhoti honi chahiye.", false))
+        } catch (_: Exception) { lines.add(ChatLine("Photo read nahi ho paayi.", false)) }
+    }
+
     fun sendMessage() {
-        val message = draft.trim()
+        val message = draft.trim().ifBlank { if (pendingImage != null) "Is photo ko samjhaiye." else "" }
         if (message.isEmpty() || busy) return
         if (endpoint.isBlank()) { showSettings = true; endpointDraft = endpoint; return }
-        lines.add(ChatLine(message, true))
+        lines.add(ChatLine(if (pendingImage != null) "$message (Photo attached)" else message, true))
+        saveHistory()
         draft = ""
         busy = true
         val payload = JSONObject().put("message", message).put("webSearch", webSearch)
+        pendingImage?.let { payload.put("imageDataUrl", it) }
+        pendingImage = null
         previousResponseId?.let { payload.put("previousResponseId", it) }
         val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val url = endpoint.trim().trimEnd('/') + "/api/chat"
@@ -82,6 +116,7 @@ private fun TechMindApp() {
             override fun onFailure(call: Call, e: IOException) {
                 (context as? ComponentActivity)?.runOnUiThread {
                     lines.add(ChatLine("Connection nahi ho paya. Backend URL aur internet check karein.", false))
+                    saveHistory()
                     busy = false
                 }
             }
@@ -93,6 +128,7 @@ private fun TechMindApp() {
                 (context as? ComponentActivity)?.runOnUiThread {
                     if (responseId.isNotBlank()) previousResponseId = responseId
                     lines.add(ChatLine(answer, false))
+                    saveHistory()
                     busy = false
                 }
             }
@@ -109,6 +145,9 @@ private fun TechMindApp() {
                 Column(Modifier.weight(1f)) {
                     Text("TechMind AI", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Text("YOUR AI. YOUR WORLD.", fontSize = 10.sp, color = Color(0xFF9BA8C7), letterSpacing = 2.sp)
+                }
+                IconButton(onClick = { lines.clear(); previousResponseId = null; saveHistory() }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Clear chat", tint = Color(0xFFB9C5E2))
                 }
                 IconButton(onClick = { endpointDraft = endpoint; showSettings = true }) {
                     Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
@@ -135,11 +174,18 @@ private fun TechMindApp() {
                         Surface(color = if (line.fromUser) Color(0xFF233B70) else Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 310.dp)) {
                             Text(line.text, Modifier.padding(13.dp), color = Color.White, fontSize = 14.sp)
                         }
+                        if (!line.fromUser) IconButton(onClick = {
+                            tts.language = Locale.forLanguageTag("hi-IN")
+                            tts.speak(line.text, TextToSpeech.QUEUE_FLUSH, null, "techmind-answer")
+                        }) { Icon(Icons.Default.VolumeUp, contentDescription = "Listen", tint = Color(0xFF9BA8C7)) }
                     }
                 }
                 if (busy) item { Text("TechMind AI jawab de raha hai…", color = Color(0xFF9BA8C7), fontSize = 12.sp) }
             }
             Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { imageLauncher.launch("image/*") }) {
+                    Icon(Icons.Default.Image, contentDescription = "Attach photo", tint = Color(0xFFB9C5E2))
+                }
                 IconButton(onClick = {
                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
