@@ -1,6 +1,8 @@
 package com.techmind.ai
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
@@ -10,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +78,10 @@ private fun TechMindApp() {
         }
     }
     var pendingImage by remember { mutableStateOf<String?>(null) }
+    var showImageDialog by remember { mutableStateOf(false) }
+    var imagePrompt by remember { mutableStateOf("") }
+    var imageBusy by remember { mutableStateOf(false) }
+    var generatedImage by remember { mutableStateOf<Bitmap?>(null) }
     val client = remember { OkHttpClient() }
     val tts = remember { TextToSpeech(context) {} }
     fun saveHistory() {
@@ -135,6 +143,46 @@ private fun TechMindApp() {
         })
     }
 
+    fun generateImage() {
+        val prompt = imagePrompt.trim()
+        if (prompt.isEmpty() || imageBusy) return
+        if (endpoint.isBlank()) { showSettings = true; endpointDraft = endpoint; return }
+        imageBusy = true
+        showImageDialog = false
+        val body = JSONObject().put("prompt", prompt).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder().url(endpoint.trim().trimEnd('/') + "/api/images").post(body).build()
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                (context as? ComponentActivity)?.runOnUiThread {
+                    lines.add(ChatLine("Image server se connection nahi ho paya.", false))
+                    imageBusy = false
+                    saveHistory()
+                }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val raw = response.body?.string().orEmpty()
+                val json = try { JSONObject(raw) } catch (_: Exception) { JSONObject() }
+                val dataUrl = json.optString("imageDataUrl", "")
+                val bitmap = try {
+                    if (response.isSuccessful && dataUrl.contains(",")) {
+                        val bytes = Base64.decode(dataUrl.substringAfter(","), Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    } else null
+                } catch (_: Exception) { null }
+                (context as? ComponentActivity)?.runOnUiThread {
+                    if (bitmap != null) {
+                        generatedImage = bitmap
+                        lines.add(ChatLine("Aapki AI image taiyar hai: $prompt", false))
+                    } else {
+                        lines.add(ChatLine(json.optString("error", "Image generate nahi hui. Server/model access check karein."), false))
+                    }
+                    imageBusy = false
+                    saveHistory()
+                }
+            }
+        })
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(primary = Blue, background = Ink, surface = Panel)) {
         Column(Modifier.fillMaxSize().background(Ink).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -148,6 +196,9 @@ private fun TechMindApp() {
                 }
                 IconButton(onClick = { lines.clear(); previousResponseId = null; saveHistory() }) {
                     Icon(Icons.Default.Delete, contentDescription = "Clear chat", tint = Color(0xFFB9C5E2))
+                }
+                IconButton(onClick = { imagePrompt = ""; showImageDialog = true }) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = "Generate image", tint = Color(0xFFCE8CFF))
                 }
                 IconButton(onClick = { endpointDraft = endpoint; showSettings = true }) {
                     Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
@@ -163,6 +214,10 @@ private fun TechMindApp() {
                 Switch(checked = webSearch, onCheckedChange = { webSearch = it })
             }
             Spacer(Modifier.height(10.dp))
+            if (generatedImage != null) {
+                Image(bitmap = generatedImage!!.asImageBitmap(), contentDescription = "AI generated image", modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp))
+                Spacer(Modifier.height(8.dp))
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (lines.isEmpty()) item {
                     Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
@@ -200,6 +255,26 @@ private fun TechMindApp() {
             Spacer(Modifier.height(6.dp))
             Text(if (endpoint.isBlank()) "Backend setup pending" else "AI connection configured • API key server par surakshit", color = Color(0xFF74809B), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
+    }
+
+    if (showImageDialog) {
+        AlertDialog(
+            onDismissRequest = { showImageDialog = false },
+            title = { Text("AI Image Generator") },
+            text = {
+                OutlinedTextField(
+                    value = imagePrompt,
+                    onValueChange = { imagePrompt = it },
+                    label = { Text("Image ka description likhiye") },
+                    placeholder = { Text("A beautiful mountain landscape at sunrise…") },
+                    minLines = 3
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { generateImage() }, enabled = !imageBusy && imagePrompt.isNotBlank()) { Text("Generate") }
+            },
+            dismissButton = { TextButton(onClick = { showImageDialog = false }) { Text("Cancel") } }
+        )
     }
 
     if (showSettings) {
