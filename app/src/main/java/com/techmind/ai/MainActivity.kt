@@ -65,6 +65,8 @@ private fun TechMindApp() {
     var showDashboard by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(endpoint.isBlank()) }
     var endpointDraft by remember { mutableStateOf(endpoint) }
+    var serverStatus by remember { mutableStateOf("Connection not tested") }
+    var checkingServer by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var webSearch by remember { mutableStateOf(false) }
@@ -111,6 +113,35 @@ private fun TechMindApp() {
                     availableModels.clear()
                     availableModels.addAll(found)
                     if (selectedModel.isBlank()) selectedModel = json.optString("defaultModel", found.firstOrNull().orEmpty())
+                }
+            }
+        })
+    }
+
+    fun testConnection(baseUrl: String = endpoint) {
+        val base = baseUrl.trim().trimEnd('/')
+        if (!base.startsWith("https://")) {
+            serverStatus = "HTTPS backend URL required"
+            return
+        }
+        checkingServer = true
+        serverStatus = "Checking server…"
+        val request = Request.Builder().url("$base/health").get().build()
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                (context as? ComponentActivity)?.runOnUiThread {
+                    serverStatus = "Could not reach server"
+                    checkingServer = false
+                }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val json = try { JSONObject(response.body?.string().orEmpty()) } catch (_: Exception) { JSONObject() }
+                (context as? ComponentActivity)?.runOnUiThread {
+                    serverStatus = if (response.isSuccessful && json.optBoolean("ok")) {
+                        if (json.optBoolean("configured")) "Server connected • AI ready"
+                        else "Server connected • API key needed to activate AI"
+                    } else "Server responded with an error"
+                    checkingServer = false
                 }
             }
         })
@@ -287,7 +318,7 @@ private fun TechMindApp() {
                 IconButton(onClick = { sendMessage() }, enabled = !busy) { Icon(Icons.Default.Send, contentDescription = "Send", tint = Blue) }
             }
             Spacer(Modifier.height(6.dp))
-            Text(if (endpoint.isBlank()) "Backend setup pending" else "AI connection configured • API key server par surakshit", color = Color(0xFF74809B), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Text(if (endpoint.isBlank()) "Backend setup pending" else serverStatus, color = Color(0xFF74809B), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
 
@@ -343,6 +374,11 @@ private fun TechMindApp() {
                     Text("Apne deployed backend ka HTTPS URL yahan daalein. OpenAI API key yahan kabhi na daalein.", fontSize = 13.sp)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(value = endpointDraft, onValueChange = { endpointDraft = it }, label = { Text("Backend URL") }, placeholder = { Text("https://your-service.example.com") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true)
+                    Spacer(Modifier.height(8.dp))
+                    Text(serverStatus, color = Color(0xFF9BA8C7), fontSize = 12.sp)
+                    TextButton(onClick = { testConnection(endpointDraft) }, enabled = !checkingServer && endpointDraft.isNotBlank()) {
+                        Text(if (checkingServer) "Checking…" else "Test connection")
+                    }
                 }
             },
             confirmButton = {
@@ -350,6 +386,7 @@ private fun TechMindApp() {
                     endpoint = endpointDraft.trim().trimEnd('/')
                     prefs.edit().putString("endpoint", endpoint).apply()
                     showSettings = false
+                    testConnection(endpoint)
                     loadModels()
                 }) { Text("Save") }
             },
