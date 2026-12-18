@@ -62,6 +62,7 @@ private fun TechMindApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("techmind", 0) }
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
+    var showDashboard by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(endpoint.isBlank()) }
     var endpointDraft by remember { mutableStateOf(endpoint) }
     var draft by remember { mutableStateOf("") }
@@ -209,6 +210,13 @@ private fun TechMindApp() {
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Blue, background = Ink, surface = Panel)) {
+        if (showDashboard) {
+            DashboardScreen(
+                onChat = { showDashboard = false },
+                onImage = { imagePrompt = ""; showImageDialog = true },
+                onSettings = { endpointDraft = endpoint; showSettings = true }
+            )
+        } else {
         Column(Modifier.fillMaxSize().background(Ink).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).background(Brush.linearGradient(listOf(Blue, Color(0xFFB044FF))), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
@@ -283,6 +291,8 @@ private fun TechMindApp() {
         }
     }
 
+        }
+
     if (showModelDialog) {
         AlertDialog(
             onDismissRequest = { showModelDialog = false },
@@ -347,5 +357,103 @@ private fun TechMindApp() {
                 if (endpoint.isNotBlank()) TextButton(onClick = { showSettings = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+
+@Composable
+private fun DashboardScreen(onChat: () -> Unit, onImage: () -> Unit, onSettings: () -> Unit) {
+    val colors = listOf(
+        Color(0xFF075BDB), Color(0xFF8A12D8), Color(0xFF159B36),
+        Color(0xFFE58A00), Color(0xFF008DAA), Color(0xFFD41475),
+        Color(0xFF159B36), Color(0xFF5636C9), Color(0xFFE34222),
+        Color(0xFF49318A), Color(0xFF087F9D), Color(0xFF075BDB)
+    )
+    val labels = listOf(
+        "AI Chat", "AI Image\nGeneration", "Photo\nEnhancement",
+        "Video\nEnhancement", "Video Tools", "Voice Tools",
+        "Auto Captions", "AI Filters", "Video Collage",
+        "My Creations", "History", "More Tools"
+    )
+    val subtitles = listOf(
+        "Ask Anything", "Create Images", "HD to 8K",
+        "Clean & Improve", "Edit • Convert • Compress", "Text to Speech",
+        "Add Subtitles", "Beautify Photos", "Combine Videos",
+        "Your Files Here", "View Past Work", "Explore More"
+    )
+    val symbols = listOf("✦", "▧", "✧", "▶", "◉", "♬", "CC", "✧", "▦", "↓", "◷", "★")
+    Column(Modifier.fillMaxSize().background(Color(0xFF05060B)).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.size(48.dp).background(Brush.linearGradient(listOf(Color(0xFF00D9FF), Color(0xFFB52CFF))), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                Text("T▶", color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp)
+            }
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Text("TechMind AI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Create • Edit • Enhance • Explore", color = Color(0xFFADB9D4), fontSize = 10.sp)
+            }
+            TextButton(onClick = onSettings) { Text("⚙", color = Color.White, fontSize = 22.sp) }
+        }
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = Color(0xFF101B3A),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF5D39FF))
+        ) {
+            Column(Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF102B68), Color(0xFF270D48)))).padding(17.dp)) {
+                Text("YOUR COMPLETE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("AI CREATIVE STUDIO", color = Color(0xFFFFD62E), fontSize = 23.sp, fontWeight = FontWeight.Black)
+                Text("Create More • Do More", color = Color(0xFFDBDFFF), fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                Text("⚡ Powered by next-generation AI", color = Color(0xFFE4D4FF), fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            for (row in 0 until 4) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    for (col in 0 until 3) {
+                        val i = row * 3 + col
+                        Surface(
+                            onClick = { if (i == 0) onChat() else if (i == 1) onImage() },
+                            modifier = Modifier.weight(1f).height(105.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors[i],
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                        ) {
+                            Column(Modifier.fillMaxSize().padding(9.dp), verticalArrangement = Arrangement.Center) {
+                                Text(symbols[i], color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                                Text(labels[i], color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp)
+                                Text(subtitles[i], color = Color.White.copy(alpha = 0.9f), fontSize = 9.sp, lineHeight = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(9.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF29104C),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB52CFF))
+        ) {
+            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("♛  ", color = Color(0xFFFFD32A), fontSize = 25.sp)
+                Column(Modifier.weight(1f)) {
+                    Text("Upgrade to Pro", color = Color(0xFFFFD32A), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("Unlock premium tools", color = Color.White, fontSize = 10.sp)
+                }
+                Text("COMING SOON", color = Color(0xFFDCC8FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+            Text("⌂  Home", color = Color(0xFFE34BFF), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("▦  Tools", color = Color(0xFFCAD2E8), fontSize = 12.sp)
+            Text("✦  AI", color = Color(0xFFCAD2E8), fontSize = 12.sp)
+            Text("▣  My Files", color = Color(0xFFCAD2E8), fontSize = 12.sp)
+        }
     }
 }
