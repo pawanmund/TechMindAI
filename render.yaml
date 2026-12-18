@@ -2,9 +2,11 @@ services:
   - type: web
     name: techmind-ai-api
     runtime: node
+    plan: free
     rootDir: backend
     buildCommand: npm install
     startCommand: npm start
+    healthCheckPath: /health
     envVars:
       - key: OPENAI_API_KEY
         sync: false
